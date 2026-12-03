@@ -1,33 +1,49 @@
 # IL LAVORO CHE AGGIORNA IL CATALOGO DELLA GALLERY
 #
-# CHIESTO l'11/10/2026: gli album devono aggiornarsi da soli. Ogni 3 ore
-# rilegge da fut.gg tutti gli album (nuovi album, requisiti, gradi,
-# rarita') e pubblica `catalogo-fc27.json` sul ramo `galleria`. FUTMAGO lo
-# scarica all'avvio; se manca o non e' sano, usa quello che porta con se'.
+# CHIESTO l'11/10/2026: gli album devono aggiornarsi da soli. Rilegge da
+# fut.gg tutti gli album (nuovi album, requisiti, gradi, rarita') e pubblica
+# `catalogo-fc27.json` sul ramo `galleria`. FUTMAGO lo riscarica a ogni
+# apertura dell'Album; se manca o non e' sano, usa quello che porta con se'.
 #
-# Ramo a parte perche' `dati` viene rifatto da zero ogni quarto d'ora dal
-# lavoro del listino.
+# Ramo a parte perche' `dati` viene rifatto da zero dal lavoro del listino.
+#
+# ── SEMPRE ACCESO, COME IL LISTINO ────────────────────────────────────────
+#
+# CHIESTO il 03/12/2026: «devi controllare fut.gg in continuazione e appena
+# si aggiorna aggiornare di conseguenza FUTMAGO». MISURATO lo stesso giorno:
+# il cron «ogni 3 ore» GitHub lo faceva partire 1-3 volte al giorno (01/12
+# 16:07, 02/12 15:07, poi niente), quindi un album nuovo poteva arrivare ai
+# clienti un giorno dopo fut.gg.
+#
+# Ora ogni esecuzione resta accesa quasi sei ore e:
+# - ogni 5 minuti legge l'elenco dei set di fut.gg (una dozzina di pagine,
+#   `impronta.mjs`): se cambia, rifa' subito il catalogo intero;
+# - ogni ora rifa' comunque il catalogo intero (requisiti, gradi e rarita'
+#   possono cambiare senza che cambi l'elenco);
+# - pubblica solo se il catalogo e' davvero diverso da quello online.
+# Quando finisce o GitHub la spegne, ne fa partire un'altra (vedi in fondo).
+# Il repository e' pubblico: i minuti non costano niente.
 
 name: galleria
 
 on:
   schedule:
-    # Ogni 3 ore, ai :20, lontano dal quarto d'ora del listino. Era una volta
-    # al giorno: il 22/10/2026 Season 2 ha portato MLS, NWSL e ROSHN e fut.gg
-    # li ha pubblicati dopo il giro del mattino.
+    # Solo di riserva: se il giro sempre acceso si fosse fermato, lo riaccende.
     - cron: '20 */3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: galleria
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   catalogo:
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
@@ -35,28 +51,76 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Legge tutti gli album da fut.gg
-        run: node tools/gallery/scarica.mjs
-
-      - name: Compone il catalogo
+      - name: Catalogo appena fut.gg cambia, per quasi sei ore
         run: |
-          mkdir -p galleria
-          node tools/gallery/genera.mjs --json galleria/catalogo-fc27.json
-
-      - name: Controlla che sia sano
-        run: node tools/gallery/controlla-catalogo.mjs galleria/catalogo-fc27.json
-
-      - name: Pubblica sul ramo galleria
-        run: |
-          set -e
-          cd galleria
-          git init -q
-          git config user.name  "galleria"
-          git config user.email "galleria@ilmagodifut.com"
-          git add -A
-          git commit -q -m "catalogo $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          git push -q --force \
-            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            HEAD:galleria
+          inizio=$(date +%s)
+          ultima_impronta=""
+          ultimo_intero=0
+          giro=0
+          # Il catalogo online adesso: si pubblica solo se il nuovo e' diverso.
+          curl -s --max-time 30 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/galleria/catalogo-fc27.json" -o online.json || true
+          while true; do
+            giro=$((giro + 1))
+            partenza=$(date +%s)
+            impronta=$(node tools/gallery/impronta.mjs 2>impronta.err) || { echo "giro $giro: fut.gg non risponde ($(cat impronta.err))"; impronta=""; }
+            cambiata=0
+            if [ -n "$impronta" ] && [ -n "$ultima_impronta" ] && [ "$impronta" != "$ultima_impronta" ]; then
+              cambiata=1
+              echo "── giro $giro ($(date -u +%H:%M:%SZ)): l'elenco dei set e' cambiato"
+              diff <(echo "$ultima_impronta" | tr ' ' '\n') <(echo "$impronta" | tr ' ' '\n') || true
+            fi
+            if [ $cambiata -eq 1 ] || [ $((partenza - ultimo_intero)) -ge 3600 ]; then
+              echo "── giro $giro ($(date -u +%H:%M:%SZ)): rileggo tutti gli album"
+              rm -rf galleria && mkdir -p galleria
+              if node tools/gallery/scarica.mjs \
+                 && node tools/gallery/genera.mjs --json galleria/catalogo-fc27.json \
+                 && node tools/gallery/controlla-catalogo.mjs galleria/catalogo-fc27.json; then
+                ultimo_intero=$partenza
+                [ -n "$impronta" ] && ultima_impronta="$impronta"
+                if node -e "
+                  const fs=require('fs');const senza=f=>{try{const d=JSON.parse(fs.readFileSync(f,'utf8'));delete d.generato;d.album=d.album.map(a=>JSON.stringify(a)).sort();return JSON.stringify(d)}catch{return ''}};
+                  process.exit(senza('galleria/catalogo-fc27.json')===senza('online.json')?0:1)"; then
+                  echo "catalogo uguale a quello online: niente da pubblicare"
+                else
+                  (
+                    set -e
+                    cd galleria
+                    git init -q
+                    git config user.name  "galleria"
+                    git config user.email "galleria@ilmagodifut.com"
+                    git add -A
+                    git commit -q -m "catalogo $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                    git push -q --force \
+                      "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+                      HEAD:galleria
+                  ) && { cp galleria/catalogo-fc27.json online.json; echo "PUBBLICATO: $(node -e "console.log(require('./online.json').album.length)") album"; } \
+                    || echo "pubblicazione fallita, riprovo al prossimo giro"
+                fi
+              else
+                echo "lettura o catalogo non sano: resta quello online, riprovo al prossimo giro"
+              fi
+            elif [ -z "$ultima_impronta" ] && [ -n "$impronta" ]; then
+              ultima_impronta="$impronta"
+            fi
+            # Un giro in piu' solo se resta tempo per farlo intero.
+            [ $(( $(date +%s) - inizio )) -gt $((5 * 3600 + 30 * 60)) ] && break
+            attesa=$(( 300 - ( $(date +%s) - partenza ) ))
+            [ $attesa -gt 0 ] && sleep $attesa
+          done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Come il listino: quando finisce, o lo spengono, riparte da solo, a meno
+      # che non ce ne sia gia' un altro acceso.
+      - name: Fa ripartire la galleria
+        if: ${{ always() }}
+        run: |
+          altri=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow galleria.yml --json databaseId,status \
+            --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\"))] | length")
+          if [ "${altri:-0}" -gt 0 ]; then
+            echo "C'e' gia' una galleria accesa: non ne parte un'altra"
+          else
+            gh workflow run galleria.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

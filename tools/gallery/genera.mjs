@@ -23,6 +23,21 @@ const NOMI_CATEGORIA = {
   '/fut-gallery/rarities/': 'Rarita',
 };
 
+/*
+ * Una categoria nuova di fut.gg che qui non ha ancora un nome (CHIESTO il
+ * 03/12/2026: album nuovi a tutti appena fut.gg li pubblica, senza aspettare
+ * noi): il nome si ricava dall'indirizzo, «/fut-gallery/eredivisie/» ->
+ * «Eredivisie», invece di mostrare l'indirizzo sullo scaffale.
+ */
+function nomeCategoria(indirizzo) {
+  if (NOMI_CATEGORIA[indirizzo] !== undefined) return NOMI_CATEGORIA[indirizzo];
+  const pezzo = String(indirizzo).split('/').filter(Boolean).pop() ?? String(indirizzo);
+  return pezzo
+    .split('-')
+    .map((p) => (p.length > 0 ? p[0].toUpperCase() + p.slice(1) : p))
+    .join(' ');
+}
+
 /** Un apostrofo in «Ligue 1 McDonald's» spezzerebbe la stringa TypeScript. */
 function protetto(testo) {
   return String(testo).split('\\').join('\\\\').split("'").join("\\'");
@@ -200,7 +215,7 @@ const righe = catalogo.map((set) => {
         `{ lettera: '${g.lettera}', soglia: ${g.soglia}, premio: '${protetto(g.premio)}' }`,
     )
     .join(', ');
-  const categoria = NOMI_CATEGORIA[set.categoria] ?? set.categoria;
+  const categoria = nomeCategoria(set.categoria);
   return (
     `  { id: '${id}', nome: '${protetto(set.nome)}', categoria: '${protetto(categoria)}', ` +
     `clubs: [${clubDelSet(set).join(', ')}], lega: ${legaDi(set)}, richieste: ${set.richieste}, ` +
@@ -223,7 +238,7 @@ if (comeDati >= 0) {
   const voci = catalogo.map((set) => ({
     id: set.id.replace(/^\/fut-gallery\//, '').replace(/\/$/, ''),
     nome: set.nome,
-    categoria: NOMI_CATEGORIA[set.categoria] ?? set.categoria,
+    categoria: nomeCategoria(set.categoria),
     clubs: clubDelSet(set),
     lega: legaDi(set),
     richieste: set.richieste,
