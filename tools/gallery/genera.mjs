@@ -31,6 +31,9 @@ const NOMI_CATEGORIA = {
  */
 function nomeCategoria(indirizzo) {
   if (NOMI_CATEGORIA[indirizzo] !== undefined) return NOMI_CATEGORIA[indirizzo];
+  /* Il nome giusto, con gli accenti, e' quello dell'album della sua lega («Trendyol Süper Lig»). */
+  const diLega = albumDiLega(indirizzo);
+  if (diLega !== undefined) return diLega.nome;
   const pezzo = String(indirizzo).split('/').filter(Boolean).pop() ?? String(indirizzo);
   return pezzo
     .split('-')
@@ -138,7 +141,25 @@ const LEGA_DELLO_SCAFFALE = {
   '/fut-gallery/roshn-saudi-league/': 350,
   '/fut-gallery/national-women-s-soccer-league/': 2221,
 };
-const legaDi = (set) => set.lega || LEGA_DELLO_SCAFFALE[set.categoria] || 0;
+/*
+ * Uno scaffale che qui non e' scritto (03/12/2026: Liga Portugal, Süper Lig,
+ * Liga MX) prende la lega dall'album di lega con lo stesso indirizzo:
+ * `/fut-gallery/liga-portugal/` -> `/fut-gallery/leagues/liga-portugal/`.
+ */
+const albumDiLega = (categoria) => {
+  const slug = String(categoria).split('/').filter(Boolean).pop();
+  return catalogo.find((s) => s.id === `/fut-gallery/leagues/${slug}/`);
+};
+/*
+ * Solo per gli scaffali che qui non conosciamo: Premier, Bundesliga & co.
+ * restano con lega 0, perche' i loro album accettano anche le squadre
+ * femminili, che stanno in un'altra lega (Arsenal donne: WSL, non Premier).
+ */
+const legaDi = (set) =>
+  set.lega ||
+  LEGA_DELLO_SCAFFALE[set.categoria] ||
+  (NOMI_CATEGORIA[set.categoria] === undefined ? albumDiLega(set.categoria)?.lega : 0) ||
+  0;
 
 function clubDelSet(set) {
   const uno = Number(set.club) || 0;

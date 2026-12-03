@@ -288,12 +288,25 @@ function leggiSet(htmlIntero, percorso, categoria) {
     for (const [id, n] of conta) if (n > volte) [meglio, volte] = [Number(id), n];
     return meglio;
   };
+  /*
+   * ── E SENZA CARTE: LO STEMMA NUOVO, O IL NOME DELLA LEGA ─────────────────
+   *
+   * TROVATO il 03/12/2026: i 55 album di Liga Portugal, Süper Lig e Liga MX
+   * sono arrivati senza carte («Not enough eligible items exist yet») e con
+   * lo stemma in un indirizzo nuovo, `2027/gg-club-badge/<id>`: club 0 e lega
+   * 0, e FUTMAGO li avrebbe scartati tutti. Il club si legge da quello
+   * stemma (il primo, prima di «More in this category»); la lega di un album
+   * di lega dal suo indirizzo, che e' lo slug della lega nel file dati di
+   * fut.gg (`/leagues/liga-portugal/` -> 308).
+   */
   if (club === 0 && lega === 0 && rarita.length === 0 && categoria !== '/fut-gallery/rarities/') {
     if (categoria === '/fut-gallery/leagues/') {
-      lega = piuFrequente('leagueEaId');
-      if (lega > 0 && !leghe.includes(lega)) leghe.push(lega);
+      const slug = percorso.split('/').filter(Boolean).pop();
+      lega = LEGA_PER_SLUG.get(slug) ?? piuFrequente('leagueEaId');
+      if (lega > 0 && LEGA_PER_SLUG.get(slug) === lega) leghe.splice(0, leghe.length, lega);
+      else if (lega > 0 && !leghe.includes(lega)) leghe.push(lega);
     } else {
-      club = piuFrequente('clubEaId');
+      club = Number((/2027\/gg-club-badge\/(\d+)\./.exec(html) ?? [])[1] ?? 0) || piuFrequente('clubEaId');
     }
   }
 
@@ -318,6 +331,9 @@ function genereDelRequisito(t) {
   if (/\bMen(?:'?s)?$/i.test(chi)) return 'uomini';
   return null;
 }
+
+/** Slug della lega (fut.gg) -> identificativo EA. Lo riempie `caricaRarita`. */
+const LEGA_PER_SLUG = new Map();
 
 /** Nome della rarita' (fut.gg, in minuscolo) -> identificativo EA. Lo riempie `principale`. */
 const RARITA_PER_NOME = new Map();
@@ -356,6 +372,9 @@ async function caricaRarita() {
   const dati = await (await fetch(`https://r2.fut.gg/27/fc-core-data.v${manifesto._version ?? 1}.${manifesto['fc-core-data']}.json`)).json();
   for (const r of dati.rarities ?? []) {
     if (typeof r.name === 'string' && Number.isFinite(r.eaId) && r.eaId >= 0) RARITA_PER_NOME.set(r.name.toLowerCase(), r.eaId);
+  }
+  for (const l of Array.isArray(dati.leagues) ? dati.leagues : Object.values(dati.leagues ?? {})) {
+    if (typeof l?.slug === 'string' && Number.isFinite(l.eaId) && l.eaId > 0) LEGA_PER_SLUG.set(l.slug, l.eaId);
   }
 }
 
