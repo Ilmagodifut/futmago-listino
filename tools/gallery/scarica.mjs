@@ -310,6 +310,25 @@ function leggiSet(htmlIntero, percorso, categoria) {
     }
   }
 
+  /*
+   * ── E LE RARITA' DELLE CARTE CHE L'ALBUM ACCETTA DAVVERO ─────────────────
+   *
+   * SEGNALATO il 10/12/2026: nell'album «Barclaysmen» FUTMAGO mostrava solo le
+   * carte non scambiabili. Il requisito dice «Barclaysmen Player Items», e il
+   * nome trovava solo la rarita' 17 («Premier League Barclaysmen», 12 giocatori
+   * da SBC/obiettivi); l'album accetta anche gli Hero (18) e le ICON (21), che
+   * sono quelle sul mercato. La formazione proposta da fut.gg e' fatta di carte
+   * valide per l'album: le loro rarita' (`rarityEaId`) si aggiungono. Solo per
+   * gli album di rarita', e solo in aggiunta a quelle del requisito.
+   */
+  if (rarita.length > 0) {
+    for (const m of formazione.matchAll(/rarityEaId:(\d+)/g)) {
+      const id = Number(m[1]);
+      if (Number.isFinite(id) && id > 1 && !rarita.includes(id)) rarita.push(id);
+    }
+    rarita.sort((a, b) => a - b);
+  }
+
   return {
     id: percorso, nome, categoria, club, lega, leghe, richieste,
     ...(genere ? { genere } : {}),
