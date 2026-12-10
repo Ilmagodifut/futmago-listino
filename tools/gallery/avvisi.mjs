@@ -11,8 +11,7 @@
  * Ogni avviso si manda una volta sola: `stato.json` ricorda quelli gia' mandati
  * (lo conserva il lavoro, sul ramo `avvisi`).
  *
- * Telegram: segreti TG_AVVISI_TOKEN e TG_AVVISI_CHAT del repository. Senza,
- * gli avvisi finiscono solo nel registro del lavoro.
+ * Telegram: sul bot del titolare, passando dal server futmago-licenza (vedi Invio).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -118,29 +117,45 @@ try {
 }
 
 /* ── Invio: solo gli avvisi mai mandati ─────────────────────────────────── */
-const token = process.env.TG_AVVISI_TOKEN ?? '';
-const chat = process.env.TG_AVVISI_CHAT ?? '';
+/*
+ * 10/12/2026: «Mandami gli avvisi dove mi mandi i messaggi dei acquisti e
+ * rinnovi»: partono dal server futmago-licenza (`/v1/avviso-galleria`), che li
+ * gira al bot del titolare. Il lavoro si presenta col gettone OIDC di GitHub
+ * (permesso `id-token: write`): nessun segreto da custodire.
+ * Fuori da GitHub Actions gli avvisi restano solo nel registro.
+ */
+const SERVER = 'https://futmago-licenza.futmago-api.workers.dev/v1/avviso-galleria';
+const urlGettone = process.env.ACTIONS_ID_TOKEN_REQUEST_URL ?? '';
+const chiaveGettone = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN ?? '';
+async function gettoneGithub() {
+  const r = await fetch(`${urlGettone}&audience=futmago-licenza`, {
+    headers: { authorization: `Bearer ${chiaveGettone}` },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) throw new Error(`gettone ${r.status}`);
+  return (await r.json()).value;
+}
 let cambiato = false;
 for (const a of avvisi) {
   if (stato.mandati[a.chiave] !== undefined) continue;
-  const testo = `FUTMAGO · Album\n${a.testo}`;
+  const testo = `🖼️ FUTMAGO · Album\n${a.testo}`;
   console.log(`AVVISO${a.grave ? ' (grave)' : ''}: ${testo}`);
-  let mandato = token === '' || chat === '';
+  let mandato = urlGettone === '' || chiaveGettone === '';
   if (!mandato) {
     try {
-      const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      const r = await fetch(SERVER, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ chat_id: chat, text: testo.slice(0, 4000), disable_web_page_preview: true }),
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${await gettoneGithub()}` },
+        body: JSON.stringify({ testo }),
         signal: AbortSignal.timeout(15000),
       });
       mandato = r.ok;
-      if (!r.ok) console.error(`telegram: ${r.status}`);
+      /* Se il server non risponde l'avviso NON si segna: riparte al giro dopo. */
+      if (!r.ok) console.error(`server avvisi: ${r.status}`);
     } catch (errore) {
-      console.error(`telegram: ${errore instanceof Error ? errore.message : errore}`);
+      console.error(`server avvisi: ${errore instanceof Error ? errore.message : errore}`);
     }
   }
-  /* Senza token l'avviso resta solo nel registro, e si segna: non si ripete a ogni giro. */
   if (mandato) {
     stato.mandati[a.chiave] = new Date().toISOString();
     cambiato = true;

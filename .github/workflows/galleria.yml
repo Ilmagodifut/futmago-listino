@@ -35,6 +35,8 @@ on:
 permissions:
   contents: write
   actions: write
+  # Il gettone OIDC con cui gli avvisi si presentano al server (avvisi.mjs).
+  id-token: write
 
 concurrency:
   group: galleria
@@ -135,9 +137,6 @@ jobs:
           done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Il bot e la chat degli avvisi: li inserisce l'utente nei segreti del repository.
-          TG_AVVISI_TOKEN: ${{ secrets.TG_AVVISI_TOKEN }}
-          TG_AVVISI_CHAT: ${{ secrets.TG_AVVISI_CHAT }}
 
       # Come il listino: quando finisce, o lo spengono, riparte da solo, a meno
       # che non ce ne sia gia' un altro acceso.
