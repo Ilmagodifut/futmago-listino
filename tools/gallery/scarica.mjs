@@ -418,6 +418,8 @@ async function principale() {
   process.stderr.write(`letti ${set.length}, saltati ${saltati.length}\n`);
   for (const s of saltati) process.stderr.write(`  saltato: ${s}\n`);
   await writeFile('tools/gallery/gallery-fc27.json', JSON.stringify(set, null, 1), 'utf8');
+  /* Per `avvisi.mjs`: le pagine che non si sono lette (03/12 e 10/12/2026: i guasti si vedono qui). */
+  await writeFile('tools/gallery/saltati.json', JSON.stringify(saltati), 'utf8');
   process.stderr.write('scritto tools/gallery/gallery-fc27.json\n');
 }
 

@@ -59,6 +59,10 @@ jobs:
           giro=0
           # Il catalogo online adesso: si pubblica solo se il nuovo e' diverso.
           curl -s --max-time 30 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/galleria/catalogo-fc27.json" -o online.json || true
+          # Gli avvisi gia' mandati su Telegram (ramo `avvisi`): ognuno si manda una volta sola.
+          curl -s --max-time 30 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/avvisi/stato.json" -o stato-avvisi.json || true
+          node -e "try{JSON.parse(require('fs').readFileSync('stato-avvisi.json','utf8')).mandati||x}catch{require('fs').writeFileSync('stato-avvisi.json','{\"mandati\":{}}')}"
+
           while true; do
             giro=$((giro + 1))
             partenza=$(date +%s)
@@ -77,7 +81,29 @@ jobs:
                  && node tools/gallery/controlla-catalogo.mjs galleria/catalogo-fc27.json; then
                 ultimo_intero=$partenza
                 [ -n "$impronta" ] && ultima_impronta="$impronta"
-                if node -e "
+                # I controlli (CHIESTO il 10/12/2026): avvisi su Telegram, e se il catalogo
+                # perde album non si pubblica.
+                prima_stato=$(md5sum stato-avvisi.json | cut -d' ' -f1)
+                blocca=0
+                node tools/gallery/avvisi.mjs galleria/catalogo-fc27.json online.json stato-avvisi.json || blocca=$?
+                if [ "$(md5sum stato-avvisi.json | cut -d' ' -f1)" != "$prima_stato" ]; then
+                  (
+                    set -e
+                    rm -rf avvisi-ramo && mkdir avvisi-ramo && cp stato-avvisi.json avvisi-ramo/stato.json
+                    cd avvisi-ramo
+                    git init -q
+                    git config user.name  "galleria"
+                    git config user.email "galleria@ilmagodifut.com"
+                    git add -A
+                    git commit -q -m "avvisi $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                    git push -q --force \
+                      "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+                      HEAD:avvisi
+                  ) || echo "stato degli avvisi non salvato"
+                fi
+                if [ "$blocca" = "2" ]; then
+                  echo "catalogo bloccato dai controlli: resta quello online"
+                elif node -e "
                   const fs=require('fs');const senza=f=>{try{const d=JSON.parse(fs.readFileSync(f,'utf8'));delete d.generato;d.album=d.album.map(a=>JSON.stringify(a)).sort();return JSON.stringify(d)}catch{return ''}};
                   process.exit(senza('galleria/catalogo-fc27.json')===senza('online.json')?0:1)"; then
                   echo "catalogo uguale a quello online: niente da pubblicare"
@@ -109,6 +135,9 @@ jobs:
           done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Il bot e la chat degli avvisi: li inserisce l'utente nei segreti del repository.
+          TG_AVVISI_TOKEN: ${{ secrets.TG_AVVISI_TOKEN }}
+          TG_AVVISI_CHAT: ${{ secrets.TG_AVVISI_CHAT }}
 
       # Come il listino: quando finisce, o lo spengono, riparte da solo, a meno
       # che non ce ne sia gia' un altro acceso.
