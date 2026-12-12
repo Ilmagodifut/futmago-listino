@@ -1,0 +1,20 @@
+{
+  "anno": "27",
+  "quando": "2026-12-12T19:07:15.213Z",
+  "piattaforme": {
+    "console": {
+      "carte": 22214,
+      "usatiDinamici": 21216,
+      "usatiFermi": 0,
+      "senzaPrezzo": 998,
+      "fuoriMercato": 307
+    },
+    "pc": {
+      "carte": 22214,
+      "usatiDinamici": 20886,
+      "usatiFermi": 0,
+      "senzaPrezzo": 1328,
+      "fuoriMercato": 307
+    }
+  }
+}
