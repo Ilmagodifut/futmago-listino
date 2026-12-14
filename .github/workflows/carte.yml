@@ -1,0 +1,99 @@
+# LE CARTE DEGLI ALBUM, SEMPRE AGGIORNATE
+#
+# Va in `Ilmagodifut/futmago-listino`, come `.github/workflows/carte.yml`.
+# La copia buona, quella che si modifica, e' questa.
+#
+# CHIESTO il 13/12/2026: «ci deve essere sempre un controllo che lo aggiorna
+# man mano senza che io devo far nulla». Ogni cinque minuti rifa' l'elenco
+# delle carte degli album dai dati pubblici di fut.gg e lo pubblica sul ramo
+# `carte`, solo se e' cambiato. Parte dall'elenco online: una carta conosciuta
+# non si perde, e i ruoli letti da EA restano. Se i dati non sono sani non
+# scrive niente e resta quello di prima.
+#
+# Separato dal listino e dalla galleria: se si rompe, quelli non se ne
+# accorgono. Nessuna richiesta a EA, nessun segreto.
+
+name: carte
+
+on:
+  schedule:
+    # Solo di riserva: se il giro sempre acceso si fosse fermato, lo riaccende.
+    - cron: '40 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: carte
+  cancel-in-progress: true
+
+jobs:
+  carte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Elenco delle carte, ogni cinque minuti per quasi sei ore
+        run: |
+          inizio=$(date +%s)
+          # Da cui si parte: quello online, o quello del repository la prima volta.
+          curl -sf --max-time 60 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/carte/carte-fc27.json" -o prima.json \
+            && node -e "if(!(JSON.parse(require('fs').readFileSync('prima.json','utf8')).carte.id.length>5000))process.exit(1)" \
+            || cp tools/gallery/carte-partenza.json prima.json
+          online=1
+          curl -sf --max-time 60 -o /dev/null "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/carte/carte-fc27.json" || online=0
+
+          while true; do
+            partenza=$(date +%s)
+            cp prima.json nuovo.json
+            if node tools/gallery/carte-da-futgg.mjs nuovo.json prima.json; then
+              if [ $online -eq 1 ] && cmp -s prima.json nuovo.json; then
+                :
+              else
+                (
+                  set -e
+                  rm -rf ramo && mkdir ramo && cp nuovo.json ramo/carte-fc27.json
+                  cd ramo
+                  git init -q
+                  git config user.name  "carte"
+                  git config user.email "carte@ilmagodifut.com"
+                  git add -A
+                  git commit -q -m "carte $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                  git push -q --force \
+                    "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+                    HEAD:carte
+                ) && { cp nuovo.json prima.json; online=1; echo "PUBBLICATO $(date -u +%H:%M:%SZ)"; } \
+                  || echo "pubblicazione fallita, riprovo al prossimo giro"
+              fi
+            else
+              echo "dati non letti o non sani: resta l'elenco di prima"
+            fi
+            # Un giro in piu' solo se resta tempo per farlo intero.
+            [ $(( $(date +%s) - inizio )) -gt $((5 * 3600 + 30 * 60)) ] && break
+            attesa=$(( 300 - ( $(date +%s) - partenza ) ))
+            [ $attesa -gt 0 ] && sleep $attesa
+          done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Quando finisce, o lo spengono, riparte da solo, a meno che non ce ne
+      # sia gia' un altro acceso. Come il listino.
+      - name: Fa ripartire le carte
+        if: ${{ always() }}
+        run: |
+          altri=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow carte.yml --json databaseId,status \
+            --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\"))] | length")
+          if [ "${altri:-0}" -gt 0 ]; then
+            echo "C'e' gia' un altro giro acceso: non ne parte un terzo"
+          else
+            gh workflow run carte.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
