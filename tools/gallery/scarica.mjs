@@ -29,7 +29,8 @@
  *
  * Uso:  node tools/gallery/scarica.mjs
  */
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { conRaritaConosciute } from './rarita-conosciute.mjs';
 
 const RADICE = 'https://www.fut.gg';
 const PAUSA_MS = 350;
@@ -417,7 +418,10 @@ async function principale() {
 
   process.stderr.write(`letti ${set.length}, saltati ${saltati.length}\n`);
   for (const s of saltati) process.stderr.write(`  saltato: ${s}\n`);
-  await writeFile('tools/gallery/gallery-fc27.json', JSON.stringify(set, null, 1), 'utf8');
+  /* `online.json`: il catalogo pubblicato, scaricato dal lavoro prima di cominciare. */
+  let online = null;
+  try { online = JSON.parse(await readFile('online.json', 'utf8')); } catch { /* prima volta: solo quelle di oggi */ }
+  await writeFile('tools/gallery/gallery-fc27.json', JSON.stringify(conRaritaConosciute(set, online), null, 1), 'utf8');
   /* Per `avvisi.mjs`: le pagine che non si sono lette (03/12 e 10/12/2026: i guasti si vedono qui). */
   await writeFile('tools/gallery/saltati.json', JSON.stringify(saltati), 'utf8');
   process.stderr.write('scritto tools/gallery/gallery-fc27.json\n');
