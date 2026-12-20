@@ -59,6 +59,37 @@ jobs:
           ultima_impronta=""
           ultimo_intero=0
           giro=0
+          # Pubblica un catalogo sul ramo galleria (usata dalla lettura intera e da completa-rarita)
+          pubblica_catalogo() {
+            rm -rf pubblica && mkdir pubblica && cp "$1" pubblica/catalogo-fc27.json
+            (
+              set -e
+              cd pubblica
+              git init -q
+              git config user.name  "galleria"
+              git config user.email "galleria@ilmagodifut.com"
+              git add -A
+              git commit -q -m "catalogo $(date -u +%Y-%m-%dT%H:%M:%SZ) $2"
+              git push -q --force \
+                "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+                HEAD:galleria
+            ) && cp "$1" online.json
+          }
+          salva_avvisi() {
+            (
+              set -e
+              rm -rf avvisi-ramo && mkdir avvisi-ramo && cp stato-avvisi.json avvisi-ramo/stato.json
+              cd avvisi-ramo
+              git init -q
+              git config user.name  "galleria"
+              git config user.email "galleria@ilmagodifut.com"
+              git add -A
+              git commit -q -m "avvisi $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              git push -q --force \
+                "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+                HEAD:avvisi
+            ) || echo "stato degli avvisi non salvato"
+          }
           # Il catalogo online adesso: si pubblica solo se il nuovo e' diverso.
           curl -s --max-time 30 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/galleria/catalogo-fc27.json" -o online.json || true
           # Gli avvisi gia' mandati su Telegram (ramo `avvisi`): ognuno si manda una volta sola.
@@ -131,6 +162,20 @@ jobs:
               ultima_impronta="$impronta"
             fi
             # Un giro in piu' solo se resta tempo per farlo intero.
+            # 20/12/2026: fut.gg blocca le pagine Galleria dal 17/12. Le rarita' nuove
+            # (Hero, ICON, varianti di una promo) entrano negli album lo stesso, dal
+            # file pubblico fc-core-data; avviso se le pagine non si leggono da 3 ore.
+            esito_pagine=ok
+            [ -z "$impronta" ] && esito_pagine=ko
+            prima_stato=$(md5sum stato-avvisi.json | cut -d' ' -f1)
+            if node tools/gallery/completa-rarita.mjs online.json completato.json stato-avvisi.json "$esito_pagine" \
+               && node tools/gallery/controlla-catalogo.mjs completato.json >/dev/null \
+               && ! node -e "
+                 const fs=require('fs');const senza=f=>{try{const d=JSON.parse(fs.readFileSync(f,'utf8'));delete d.generato;return JSON.stringify(d)}catch{return ''}};
+                 process.exit(senza('completato.json')===senza('online.json')?0:1)"; then
+              pubblica_catalogo completato.json "rarita' nuove" && echo "PUBBLICATO con le rarita' nuove" || echo "pubblicazione fallita, riprovo al prossimo giro"
+            fi
+            [ "$(md5sum stato-avvisi.json | cut -d' ' -f1)" != "$prima_stato" ] && salva_avvisi
             [ $(( $(date +%s) - inizio )) -gt $((5 * 3600 + 30 * 60)) ] && break
             attesa=$(( 300 - ( $(date +%s) - partenza ) ))
             [ $attesa -gt 0 ] && sleep $attesa
