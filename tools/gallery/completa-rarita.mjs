@@ -58,6 +58,13 @@ if (pagine === 'ko') {
     });
   }
 } else if (stato.futggKoDal !== undefined) {
+  /* 20/12/2026: «ogni tanto ricontrolla se tolgono i blocchi» -> lo si dice appena succede. */
+  if (Date.now() - Date.parse(stato.futggKoDal) > 3 * 3600000) {
+    avvisi.push({
+      chiave: `futgg-ok:${stato.futggKoDal}`,
+      testo: `✅ fut.gg ha tolto il blocco: le pagine Galleria si leggono di nuovo. Gli album (anche quelli NUOVI, con i gradi) tornano ad aggiornarsi da soli.`,
+    });
+  }
   delete stato.futggKoDal;
   cambiatoStato = true;
 }
