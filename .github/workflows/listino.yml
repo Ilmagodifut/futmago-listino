@@ -79,6 +79,8 @@ jobs:
                 node storico-magomarket.mjs listino . || echo "storico magomarket saltato"
                 # Il catalogo per MAGOMARKET su telefono (iPhone, Android): valutazioni, promo, team.
                 node catalogo-magomarket.mjs listino mm-core.json || echo "catalogo magomarket saltato"
+                # I voti di fut.gg per l'Evo di FUTMAGO (21/12/2026): se falliscono, i prezzi escono lo stesso.
+                node voti-futgg.mjs listino || echo "voti fut.gg saltati"
                 (
                   set -e
                   cd listino
