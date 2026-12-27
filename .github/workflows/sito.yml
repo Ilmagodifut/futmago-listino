@@ -1,0 +1,44 @@
+# NOMI E SFONDI PER LA PAGINA ALBUM DEL SITO
+#
+# CHIESTO il 27/12/2026: le soluzioni album di ilmagodifut.com si aggiornano da
+# sole. Un giro ogni due ore, sul ramo `sito`, solo se qualcosa e' cambiato.
+# Separato da listino, carte e galleria: FUTMAGO non legge questo ramo.
+
+name: sito
+
+on:
+  schedule:
+    - cron: '25 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sito
+
+jobs:
+  sito:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Nomi e sfondi
+        run: |
+          set -e
+          git clone -q --depth 1 --branch sito "https://github.com/${GITHUB_REPOSITORY}.git" prima || mkdir -p prima
+          node tools/sito/extra.mjs nuovo prima
+          if diff -rq --exclude=.git prima nuovo; then echo "niente di nuovo"; exit 0; fi
+          cd nuovo
+          git init -q
+          git config user.name "sito"
+          git config user.email "sito@ilmagodifut.com"
+          git add -A
+          git commit -q -m "sito $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:sito
+          echo PUBBLICATO
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
